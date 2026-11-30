@@ -504,6 +504,7 @@ func SendRegistrationAccept(
 			ue.RunSerialized(func() { registrationAcceptUnanswered(ue, anType, t3550) })
 		})
 		ue.T3550 = t3550
+		ue.T3550AccessType = anType
 	}
 }
 

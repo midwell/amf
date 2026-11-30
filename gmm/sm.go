@@ -578,8 +578,9 @@ func ContextSetup(ctx ctxt.Context, state *fsm.State, event fsm.EventType, args 
 			logger.GmmLog.Errorln("invalid type assertion for ArgAccessType")
 			return
 		}
-		// The procedure is over, and with it the REGISTRATION ACCEPT T3550 guards.
-		if amfUe.T3550 != nil {
+		// The procedure is over, and with it the REGISTRATION ACCEPT T3550 guards, if T3550 is
+		// this access's: a registration on the other access may be waiting on it.
+		if amfUe.T3550 != nil && amfUe.T3550AccessType == accessType {
 			amfUe.T3550.Stop()
 			amfUe.T3550 = nil
 		}

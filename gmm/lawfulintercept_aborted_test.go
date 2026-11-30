@@ -142,6 +142,7 @@ func TestAContextSetupFailureStopsT3550(t *testing.T) {
 	const access = models.ACCESSTYPE__3_GPP_ACCESS
 	ue := procedureUE(context.ContextSetup)
 	ue.T3550 = context.NewTimer(time.Hour, 0, func(int32) {}, func() {})
+	ue.T3550AccessType = access
 
 	ContextSetup(ctxt.Background(), ue.State[access], ContextSetupFailEvent,
 		fsm.ArgsType{ArgAmfUe: ue, ArgAccessType: access})
@@ -149,6 +150,35 @@ func TestAContextSetupFailureStopsT3550(t *testing.T) {
 	if ue.T3550 != nil {
 		ue.T3550.Stop()
 		t.Error("T3550 still runs after the context setup failure ended the procedure")
+	}
+}
+
+// TestAContextSetupFailureLeavesTheOtherAccessesT3550: T3550 is one per UE. A failure on the
+// non-3GPP access while a 3GPP registration waits for its REGISTRATION COMPLETE must leave
+// the 3GPP T3550 running; stopped, the 3GPP access would stay in ContextSetup with neither
+// retransmissions nor the last expiry that registers it.
+func TestAContextSetupFailureLeavesTheOtherAccessesT3550(t *testing.T) {
+	disableKafkaForRelayTest(t)
+	const failing = models.ACCESSTYPE_NON_3_GPP_ACCESS
+	ue := procedureUE(context.ContextSetup)
+	ue.State[failing] = fsm.NewState(context.ContextSetup)
+	t3550 := context.NewTimer(time.Hour, 0, func(int32) {}, func() {})
+	ue.T3550 = t3550
+	t.Cleanup(func() {
+		if ue.T3550 == t3550 { // a stopped Timer cannot be stopped again
+			t3550.Stop()
+		}
+	})
+	ue.T3550AccessType = models.ACCESSTYPE__3_GPP_ACCESS
+
+	ContextSetup(ctxt.Background(), ue.State[failing], ContextSetupFailEvent,
+		fsm.ArgsType{ArgAmfUe: ue, ArgAccessType: failing})
+
+	if ue.T3550 != t3550 {
+		t.Error("a non-3GPP context setup failure stopped the 3GPP registration's T3550")
+	}
+	if !ue.State[models.ACCESSTYPE__3_GPP_ACCESS].Is(context.ContextSetup) {
+		t.Error("a non-3GPP context setup failure moved the 3GPP access out of ContextSetup")
 	}
 }
 
