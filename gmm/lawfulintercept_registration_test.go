@@ -108,7 +108,8 @@ func TestRegistrationCompleteStopsT3550BeforeReporting(t *testing.T) {
 		State: map[models.AccessType]*fsm.State{
 			models.ACCESSTYPE__3_GPP_ACCESS: fsm.NewState(context.Deregistered),
 		},
-		T3550: context.NewTimer(time.Hour, 0, func(int32) {}, func() {}),
+		T3550:           context.NewTimer(time.Hour, 0, func(int32) {}, func() {}),
+		T3550AccessType: models.ACCESSTYPE__3_GPP_ACCESS,
 	}
 	reportRegistration = func(ue *context.AmfUe, _ models.AccessType) { runningAtReport = ue.T3550 != nil }
 
@@ -121,5 +122,42 @@ func TestRegistrationCompleteStopsT3550BeforeReporting(t *testing.T) {
 	}
 	if ue.T3550 != nil {
 		ue.T3550.Stop()
+	}
+}
+
+// TestARegistrationCompleteLeavesTheOtherAccessesT3550: T3550 is one per UE. A non-3GPP
+// REGISTRATION COMPLETE while a 3GPP accept still waits for its own must leave the 3GPP T3550
+// running; stopped, the 3GPP access would stay in ContextSetup with neither retransmissions nor
+// the last expiry that registers it.
+func TestARegistrationCompleteLeavesTheOtherAccessesT3550(t *testing.T) {
+	restore := reportRegistration
+	t.Cleanup(func() { reportRegistration = restore })
+	reportRegistration = func(*context.AmfUe, models.AccessType) {}
+
+	req := nasMessage.NewRegistrationRequest(0)
+	req.SetFOR(nasMessage.FollowOnRequestPending)
+	t3550 := context.NewTimer(time.Hour, 0, func(int32) {}, func() {})
+	ue := &context.AmfUe{
+		GmmLog:              zap.NewNop().Sugar(),
+		RegistrationRequest: req,
+		State: map[models.AccessType]*fsm.State{
+			models.ACCESSTYPE__3_GPP_ACCESS:    fsm.NewState(context.ContextSetup),
+			models.ACCESSTYPE_NON_3_GPP_ACCESS: fsm.NewState(context.Deregistered),
+		},
+		T3550:           t3550,
+		T3550AccessType: models.ACCESSTYPE__3_GPP_ACCESS,
+	}
+	t.Cleanup(func() {
+		if ue.T3550 == t3550 { // a stopped Timer cannot be stopped again
+			t3550.Stop()
+		}
+	})
+
+	//nolint:errcheck // the state has no transition for the success event; the stop precedes it
+	_ = HandleRegistrationComplete(ctxt.Background(), ue, models.ACCESSTYPE_NON_3_GPP_ACCESS,
+		nasMessage.NewRegistrationComplete(0))
+
+	if ue.T3550 != t3550 {
+		t.Error("a non-3GPP REGISTRATION COMPLETE stopped the 3GPP registration's T3550")
 	}
 }

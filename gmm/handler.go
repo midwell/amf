@@ -2801,7 +2801,9 @@ func HandleRegistrationComplete(ctx ctxt.Context, ue *context.AmfUe, accessType 
 ) error {
 	ue.GmmLog.Info("Handle Registration Complete")
 
-	if ue.T3550 != nil {
+	// T3550 is one per UE: a COMPLETE on one access leaves the T3550 of a registration on the
+	// other access, which still waits for its own.
+	if ue.T3550 != nil && ue.T3550AccessType == accessType {
 		ue.T3550.Stop()
 		ue.T3550 = nil // clear the timer
 	}
@@ -2809,9 +2811,9 @@ func HandleRegistrationComplete(ctx ctxt.Context, ue *context.AmfUe, accessType 
 	// Lawful Interception IRI-POI: emit an AMFRegistration xIRI if this UE is a
 	// tasked target, for every registration type. REGISTRATION COMPLETE is where the
 	// access becomes 5GMM-REGISTERED after the accept was sent, which is the trigger
-	// of TS 33.128 clause 6.2.2.2.2; T3550 running out reports in its place, and is
-	// stopped above so the two cannot both report. No-op (and silent) unless LI is
-	// configured.
+	// of TS 33.128 clause 6.2.2.2.2; T3550 running out reports in its place, and this
+	// access's T3550 is stopped above so the two cannot both report. No-op (and
+	// silent) unless LI is configured.
 	reportRegistration(ue, accessType)
 
 	// if registrationComplete.SORTransparentContainer != nil {

@@ -2757,7 +2757,8 @@ func HandleInitialContextSetupFailure(ctx ctxt.Context, ran *context.AmfRan, mes
 		return
 	}
 
-	if amfUe.T3550 != nil {
+	// T3550 is one per UE; only this access's means a registration on this access waits.
+	if amfUe.T3550 != nil && amfUe.T3550AccessType == ran.AnType {
 		amfUe.T3550.Stop()
 		amfUe.T3550 = nil
 		// Lawful Interception IRI-POI: the registration procedure ends with the access

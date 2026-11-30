@@ -93,7 +93,7 @@ func TestT3550RunningOutGoesThroughTheCheck(t *testing.T) {
 		t.Fatal("no SendRegistrationAccept in send.go")
 	}
 
-	serialized, unserialized := 0, 0
+	serialized, unserialized, owner := 0, 0, 0
 	ast.Inspect(fn, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
@@ -115,6 +115,11 @@ func TestT3550RunningOutGoesThroughTheCheck(t *testing.T) {
 		case *ast.AssignStmt:
 			for i, lhs := range n.Lhs {
 				sel, ok := lhs.(*ast.SelectorExpr)
+				if ok && sel.Sel.Name == "T3550AccessType" {
+					if id, isIdent := n.Rhs[i].(*ast.Ident); isIdent && id.Name == "anType" {
+						owner++
+					}
+				}
 				if !ok || sel.Sel.Name != "T3550" {
 					continue
 				}
@@ -128,5 +133,10 @@ func TestT3550RunningOutGoesThroughTheCheck(t *testing.T) {
 	if serialized != 1 || unserialized != 0 {
 		t.Errorf("T3550's expiry reaches registrationAcceptUnanswered %d times through RunSerialized "+
 			"and reports or checks %d times outside it, want 1 and 0", serialized, unserialized)
+	}
+	// T3550 is one per UE, and what stops it on one access leaves another access's alone; that
+	// rests on the timer being recorded with the access whose accept it guards.
+	if owner != 1 {
+		t.Errorf("SendRegistrationAccept records the access with T3550 %d times, want 1", owner)
 	}
 }

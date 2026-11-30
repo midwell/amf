@@ -225,7 +225,8 @@ type AmfUe struct {
 	/* T3550 (for registration accept retransmission) */
 	T3550 *Timer `json:"t3550Value,omitempty"`
 	// T3550AccessType is the access whose REGISTRATION ACCEPT T3550 guards. There is one T3550
-	// per UE, so a procedure that ends on one access stops it only if it is that access's.
+	// per UE, so a context setup failure, an INITIAL CONTEXT SETUP FAILURE or a REGISTRATION
+	// COMPLETE on one access stops it only if it is that access's.
 	T3550AccessType models.AccessType `json:"-"`
 	/* T3522 (for deregistration request) */
 	T3522 *Timer `json:"t3522Value,omitempty"`

@@ -21,9 +21,46 @@ func TestAnInitialContextSetupFailureAccountsForTheRegistrationItEnds(t *testing
 	ran, ranUe, amfUe := newReleasingUe(t, "imsi-208930100009986", context.UeContextN2NormalRelease, 986)
 	amfUe.State[models.ACCESSTYPE__3_GPP_ACCESS] = fsm.NewState(context.ContextSetup)
 	amfUe.T3550 = context.NewTimer(time.Hour, 0, func(int32) {}, func() {})
+	amfUe.T3550AccessType = models.ACCESSTYPE__3_GPP_ACCESS
 	amfUe.SetRegisteredAtProcedureStart(models.ACCESSTYPE__3_GPP_ACCESS, true)
 
-	HandleInitialContextSetupFailure(ctxt.Background(), ran, &ngapType.NGAPPDU{
+	HandleInitialContextSetupFailure(ctxt.Background(), ran, initialContextSetupFailure(ranUe))
+
+	if amfUe.RegisteredAtProcedureStart(models.ACCESSTYPE__3_GPP_ACCESS) {
+		t.Error("the failure left the registration it ends unaccounted for")
+	}
+}
+
+// TestAnInitialContextSetupFailureLeavesTheOtherAccessesT3550: T3550 is one per UE. An
+// INITIAL CONTEXT SETUP FAILURE from the N3IWF while a 3GPP accept still waits for its
+// REGISTRATION COMPLETE must leave the 3GPP T3550 running and the non-3GPP access as it is:
+// the timer says nothing about a registration on the access the failure arrived on.
+func TestAnInitialContextSetupFailureLeavesTheOtherAccessesT3550(t *testing.T) {
+	ran, ranUe, amfUe := newReleasingUe(t, "imsi-208930100009987", context.UeContextN2NormalRelease, 987)
+	ran.AnType = models.ACCESSTYPE_NON_3_GPP_ACCESS
+	amfUe.State[models.ACCESSTYPE__3_GPP_ACCESS] = fsm.NewState(context.ContextSetup)
+	amfUe.State[models.ACCESSTYPE_NON_3_GPP_ACCESS] = fsm.NewState(context.ContextSetup)
+	t3550 := context.NewTimer(time.Hour, 0, func(int32) {}, func() {})
+	amfUe.T3550 = t3550
+	amfUe.T3550AccessType = models.ACCESSTYPE__3_GPP_ACCESS
+	t.Cleanup(func() {
+		if amfUe.T3550 == t3550 { // a stopped Timer cannot be stopped again
+			t3550.Stop()
+		}
+	})
+
+	HandleInitialContextSetupFailure(ctxt.Background(), ran, initialContextSetupFailure(ranUe))
+
+	if amfUe.T3550 != t3550 {
+		t.Error("a non-3GPP INITIAL CONTEXT SETUP FAILURE stopped the 3GPP registration's T3550")
+	}
+	if !amfUe.State[models.ACCESSTYPE_NON_3_GPP_ACCESS].Is(context.ContextSetup) {
+		t.Error("the failure deregistered the non-3GPP access on the strength of the 3GPP T3550")
+	}
+}
+
+func initialContextSetupFailure(ranUe *context.RanUe) *ngapType.NGAPPDU {
+	return &ngapType.NGAPPDU{
 		Present: ngapType.NGAPPDUPresentUnsuccessfulOutcome,
 		UnsuccessfulOutcome: &ngapType.UnsuccessfulOutcome{
 			ProcedureCode: ngapType.ProcedureCode{Value: ngapType.ProcedureCodeInitialContextSetup},
@@ -42,10 +79,6 @@ func TestAnInitialContextSetupFailureAccountsForTheRegistrationItEnds(t *testing
 				},
 			},
 		},
-	})
-
-	if amfUe.RegisteredAtProcedureStart(models.ACCESSTYPE__3_GPP_ACCESS) {
-		t.Error("the failure left the registration it ends unaccounted for")
 	}
 }
 
